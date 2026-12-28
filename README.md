@@ -13,15 +13,10 @@ This is an unofficial plugin, not affiliated with or endorsed by Fossorial.
 
 - The official `pangolin` CLI, installed system-wide (`/usr/local/bin` or
   `/usr/bin`). Omarchy cannot install dependencies when a plugin is added, so
-  if it is missing the panel offers to install it. That runs:
-
-  ```sh
-  omarchy pkg aur add pangolin-bin
-  ```
-
-  [`pangolin-bin`](https://aur.archlinux.org/packages/pangolin-bin) is a
-  community-maintained AUR package of the official release binary. Review it
-  as you would any AUR package.
+  if it is missing the panel offers to install it. `install-cli.sh` downloads
+  the official release from GitHub, checks it against a checksum pinned in the
+  script and copies it to `/usr/local/bin`. Update it later with
+  `sudo pangolin update`. Installing it yourself works too.
 
 - `systemd-resolved` for the tunnel's DNS, plus `jq`, `curl` and `wl-copy`
   (all part of Omarchy)
@@ -102,6 +97,7 @@ printed or stored elsewhere. It runs when you open the panel.
 - `Panel.qml`: the bar icon and the panel
 - `Model.js`: parsing and validation, no QML dependencies
 - `account.sh`: which account is active, without its secrets
+- `install-cli.sh`: the official CLI, pinned version
 - `resources.sh`: resources and sites from the server API
 - `setup.sh`: the passwordless service
 - Status and disconnect use the tunnel's local socket (`/var/run/olm.sock`)

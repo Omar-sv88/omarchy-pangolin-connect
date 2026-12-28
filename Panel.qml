@@ -33,9 +33,8 @@ Panel {
   // Every selectable row, in screen order.
   readonly property var rows: {
     var list = []
-    // Plugins cannot install packages when added, so the panel offers it. The
-    // AUR helper shows the recipe and asks before installing anything.
-    if (!account.installed) return [{ index: 0, section: "", label: strings.t("action.install"), detail: "pangolin-bin (AUR)", command: "omarchy pkg aur add pangolin-bin" }]
+    // Plugins cannot install anything when added, so the panel offers it.
+    if (!account.installed) return [{ index: 0, section: "", label: strings.t("action.install"), detail: "github.com/fosrl/cli", command: "sh " + quoted(localPath("install-cli.sh")) }]
     if (!account.loggedIn) list.push({ section: "", label: strings.t("action.login"), detail: "", command: "pangolin login" })
     // Disconnected, the panel is just its header.
     if (!status.running) {
