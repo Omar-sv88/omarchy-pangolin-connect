@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "io.github.omar-sv88.pangolin",
-  "name": "Pangolin",
+  "name": "Pangolin Connect",
   "version": "1.0.0",
   "author": "Omar-sv88",
   "license": "MIT",
@@ -9,7 +9,7 @@
   "kinds": ["bar-widget"],
   "entryPoints": { "barWidget": "Panel.qml" },
   "barWidget": {
-    "displayName": "Pangolin",
+    "displayName": "Pangolin Connect",
     "description": "Connect to Pangolin and browse sites and resources",
     "category": "Network",
     "allowMultiple": false,

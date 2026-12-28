@@ -19,5 +19,6 @@
   "section.public": "Public resources",
   "resourcesFailed": "Could not load resources (%1)",
   "connectFailed": "Could not connect. See: journalctl -u pangolin-cli",
-  "disconnecting": "Disconnecting…"
+  "disconnecting": "Disconnecting…",
+  "action.install": "Install the Pangolin CLI"
 }

@@ -1,4 +1,6 @@
-# Pangolin
+# Pangolin Connect
+
+![The panel connected and disconnected, with example data](preview.png)
 
 A [Pangolin](https://pangolin.net) client for the Omarchy bar: connect and
 disconnect, see your sites, and open or copy your public and private resources.
@@ -9,12 +11,17 @@ This is an unofficial plugin, not affiliated with or endorsed by Fossorial.
 
 ## Requirements
 
-- The `pangolin` CLI, installed system-wide (`/usr/local/bin` or `/usr/bin`).
-  Upstream's installer:
+- The official `pangolin` CLI, installed system-wide (`/usr/local/bin` or
+  `/usr/bin`). Omarchy cannot install dependencies when a plugin is added, so
+  if it is missing the panel offers to install it. That runs:
 
   ```sh
-  curl -fsSL https://static.pangolin.net/get-cli.sh | bash
+  omarchy pkg aur add pangolin-bin
   ```
+
+  [`pangolin-bin`](https://aur.archlinux.org/packages/pangolin-bin) is a
+  community-maintained AUR package of the official release binary. Review it
+  as you would any AUR package.
 
 - `systemd-resolved` for the tunnel's DNS, plus `jq`, `curl` and `wl-copy`
   (all part of Omarchy)
@@ -22,7 +29,7 @@ This is an unofficial plugin, not affiliated with or endorsed by Fossorial.
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/Omar-sv88/omarchy-pangolin.git --enable
+omarchy plugin add https://github.com/Omar-sv88/omarchy-pangolin-connect.git --enable
 pangolin login
 ```
 
