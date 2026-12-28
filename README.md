@@ -1,0 +1,118 @@
+# Pangolin
+
+A [Pangolin](https://pangolin.net) client for the Omarchy bar: connect and
+disconnect, see your sites, and open or copy your public and private resources.
+It drives the official [`pangolin` CLI](https://github.com/fosrl/cli), for
+those who find the desktop app a poor fit for Hyprland.
+
+This is an unofficial plugin, not affiliated with or endorsed by Fossorial.
+
+## Requirements
+
+- The `pangolin` CLI, installed system-wide (`/usr/local/bin` or `/usr/bin`).
+  Upstream's installer:
+
+  ```sh
+  curl -fsSL https://static.pangolin.net/get-cli.sh | bash
+  ```
+
+- `systemd-resolved` for the tunnel's DNS, plus `jq`, `curl` and `wl-copy`
+  (all part of Omarchy)
+
+## Install
+
+```sh
+omarchy plugin add https://github.com/Omar-sv88/omarchy-pangolin.git --enable
+pangolin login
+```
+
+If the Pangolin desktop app is installed, the CLI defaults to using its
+session and cannot connect by itself. Give it its own, and stop the app's
+service so two tunnels never compete:
+
+```sh
+pangolin companion disable
+sudo systemctl disable --now pangolin-client
+pangolin login
+```
+
+The first time you turn the switch on, a terminal asks for your password to
+set up the service (see below). After that it connects without asking.
+
+## Update
+
+```sh
+omarchy plugin update io.github.omar-sv88.pangolin
+```
+
+## Remove
+
+Removing the plugin does not remove the system service, so do that first:
+
+```sh
+sudo sh ~/.config/omarchy/plugins/io.github.omar-sv88.pangolin/setup.sh --remove
+omarchy plugin remove io.github.omar-sv88.pangolin
+```
+
+## Use
+
+- **Left click** opens the panel. **Right click** connects or disconnects.
+- Disconnected, the panel is just the switch. Connected, it lists sites (tunnel
+  address, direct or relay, latency), private resources and public ones.
+- Clicking a web resource opens it in the browser; anything else is copied.
+  Clicking a site copies its tunnel address.
+- Organization and exit node are changed from the foot of the panel.
+- Keys: arrows or `j`/`k`, `Enter`, `t` connects or disconnects, `r` refreshes.
+
+English and Spanish are included.
+
+## Security
+
+Read this before installing.
+
+**Passwordless connect.** `setup.sh` installs two files as root:
+
+- `/etc/systemd/system/pangolin-cli.service`, which runs
+  `pangolin up client --attach` as root, with a read-only filesystem apart from
+  `/run` and `~/.config/pangolin`
+- `/etc/polkit-1/rules.d/50-pangolin-cli.rules`, which lets your user (in an
+  active local session) start, stop and restart that one unit
+
+The trade-off: **any program running as your user** can then bring the VPN up
+or down without asking. It can also edit `~/.config/pangolin`, which the
+service reads, and so point the tunnel (routes and DNS included) at another
+server. If that is not acceptable, do not run `setup.sh`; connect with
+`pangolin up` instead, and the panel still shows status and disconnects.
+
+**Session token.** The CLI cannot list all resources or site addresses, so
+`resources.sh` reads your session token from
+`~/.config/pangolin/accounts.json` and calls your Pangolin server's API over
+HTTPS. The token is passed to `curl` on stdin, never as an argument, and is not
+printed or stored elsewhere. It runs when you open the panel.
+
+## How it works
+
+- `Panel.qml`: the bar icon and the panel
+- `Model.js`: parsing and validation, no QML dependencies
+- `account.sh`: which account is active, without its secrets
+- `resources.sh`: resources and sites from the server API
+- `setup.sh`: the passwordless service
+- Status and disconnect use the tunnel's local socket (`/var/run/olm.sock`)
+
+The server API used here is the one Pangolin's web interface uses, not a stable
+public one, so a server update can break the resource list. Listing site
+addresses needs permission to list sites; without it they are left out.
+
+## Development
+
+```sh
+node --test tests/
+omarchy plugin validate .
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE), **except `pangolin.png`**: the Pangolin logo is a
+trademark of Fossorial, Inc., derived from the icon of its
+[client](https://github.com/fosrl/windows-linux) (AGPL-3), and is included only
+to identify the service.

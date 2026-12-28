@@ -1,0 +1,23 @@
+{
+  "connected": "Connected",
+  "connecting": "Connecting…",
+  "disconnected": "Disconnected",
+  "missing": "The pangolin command is not installed.",
+  "loggedOut": "Not signed in",
+  "action.login": "Sign in",
+  "action.org": "Switch organization",
+  "action.exit": "Choose exit node",
+  "section.sites": "Sites",
+  "site.relay": "relay",
+  "site.direct": "direct",
+  "site.local": "local",
+  "site.down": "no connection",
+  "copied": "Copied %1",
+  "foreign": "Tunnel started by the Pangolin app",
+  "tooltip": "Pangolin: %1",
+  "section.private": "Private resources",
+  "section.public": "Public resources",
+  "resourcesFailed": "Could not load resources (%1)",
+  "connectFailed": "Could not connect. See: journalctl -u pangolin-cli",
+  "disconnecting": "Disconnecting…"
+}
