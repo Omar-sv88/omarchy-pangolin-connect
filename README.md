@@ -73,11 +73,13 @@ English and Spanish are included.
 
 Read this before installing.
 
-**Passwordless connect.** `setup.sh` installs two files as root:
+**Passwordless connect.** `setup.sh` installs three files as root:
 
 - `/etc/systemd/system/pangolin-cli.service`, which runs
   `pangolin up client --attach` as root, with a read-only filesystem apart from
   `/run` and `~/.config/pangolin`
+- `/etc/systemd/system/pangolin-cli-socket.service`, which runs with it and
+  prepares the private directory for the control socket
 - `/etc/polkit-1/rules.d/50-pangolin-cli.rules`, which lets your user (in an
   active local session) start, stop and restart that one unit
 
@@ -86,6 +88,12 @@ or down without asking. It can also edit `~/.config/pangolin`, which the
 service reads, and so point the tunnel (routes and DNS included) at another
 server. If that is not acceptable, do not run `setup.sh`; connect with
 `pangolin up` instead, and the panel still shows status and disconnects.
+
+**Control socket.** The CLI creates its control socket world-writable and
+without authentication, so any local account could stop the tunnel. The service
+keeps it in `/run/pangolin-cli`, which only root and your user can enter, with
+`/run/olm.sock` linking to it. A tunnel started by hand with `pangolin up` does
+not get this protection.
 
 **Session token.** The CLI cannot list all resources or site addresses, so
 `resources.sh` reads your session token from

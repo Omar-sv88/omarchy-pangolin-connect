@@ -3,13 +3,14 @@
 # password, and nothing else. `setup.sh --remove` undoes it.
 set -eu
 unit=/etc/systemd/system/pangolin-cli.service
+socket=/etc/systemd/system/pangolin-cli-socket.service
 rule=/etc/polkit-1/rules.d/50-pangolin-cli.rules
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 
 if [ "${1:-}" = --remove ]; then
   systemctl stop pangolin-cli.service 2>/dev/null || true
-  rm -f "$unit" "$rule"
+  rm -f "$unit" "$socket" "$rule"
   systemctl daemon-reload
   exit
 fi
@@ -31,20 +32,45 @@ printf '%s' "$home" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported home 
 [ -d "$home/.config/pangolin" ] || { echo "Run 'pangolin login' first." >&2; exit 1; }
 
 # The CLI reads the account of SUDO_USER. It runs as root over files that user
-# can write, so the filesystem is read-only apart from those and /run: a
-# planted symlink cannot make it overwrite anything else.
+# can write, so the filesystem is read-only apart from those and its own /run:
+# a planted symlink cannot make it overwrite anything else.
+#
+# The CLI creates its control socket world-writable and unauthenticated. So the
+# service gets a private /run, a directory only root and this user can enter,
+# and /run/olm.sock is just a link into it. D-Bus, systemd-resolved and
+# NetworkManager are bound back in for DNS. The directory and the link are made
+# by a second unit, as the tunnel's own commands only see the private /run.
+cat > "$socket" <<UNIT
+[Unit]
+Description=Private control socket directory for pangolin-cli.service
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Do not take over the link while another tunnel is answering on it.
+ExecStartPre=/bin/sh -c '! curl -sf --max-time 3 --unix-socket /run/olm.sock http://localhost/status >/dev/null'
+ExecStart=/usr/bin/install -d -m 0700 /run/pangolin-cli
+ExecStart=/usr/bin/setfacl -m u:$uid:x /run/pangolin-cli
+ExecStart=/usr/bin/ln -sfn /run/pangolin-cli/olm.sock /run/olm.sock
+ExecStop=/bin/sh -c '[ ! -L /run/olm.sock ] || rm /run/olm.sock'
+UNIT
+
 cat > "$unit" <<UNIT
 [Unit]
 Description=Pangolin tunnel for $user (pangolin CLI)
 Wants=network-online.target
-After=network-online.target
+Requires=pangolin-cli-socket.service
+After=network-online.target pangolin-cli-socket.service
 
 [Service]
 Environment=SUDO_USER=$user SUDO_UID=$uid SUDO_GID=$gid
 ExecStart=$bin up client --attach
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=/run $home/.config/pangolin
+BindPaths=/run/pangolin-cli:/run
+BindReadOnlyPaths=/run/dbus /run/systemd -/run/NetworkManager
+ReadWritePaths=$home/.config/pangolin
 PrivateTmp=true
 NoNewPrivileges=true
 UNIT
@@ -60,5 +86,5 @@ polkit.addRule(function(action, subject) {
   }
 });
 RULE
-chmod 644 "$unit" "$rule"
+chmod 644 "$unit" "$socket" "$rule"
 systemctl daemon-reload
