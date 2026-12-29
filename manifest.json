@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.omar-sv88.pangolin",
   "name": "Pangolin Connect",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Omar-sv88",
   "license": "MIT",
   "description": "Connect to Pangolin and browse sites and resources from the bar, through the official pangolin CLI",

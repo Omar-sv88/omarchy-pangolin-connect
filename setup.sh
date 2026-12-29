@@ -5,22 +5,50 @@ set -eu
 unit=/etc/systemd/system/pangolin-cli.service
 socket=/etc/systemd/system/pangolin-cli-socket.service
 rule=/etc/polkit-1/rules.d/50-pangolin-cli.rules
+marker="Managed by Pangolin Connect"
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 
+# True if $1 is absent, or a root-owned regular file that this script wrote: it
+# has the marker, or the whole line $2 that releases before the marker wrote.
+ours() {
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 0; fi
+  [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] &&
+    grep -qx -e "# $marker" -e "// $marker" -e "$2" "$1"
+}
+refuse() { echo "$1 was not written by this plugin; leaving everything as it is." >&2; exit 1; }
+# All three are checked before any of them is written or removed.
+ours "$unit" 'Description=Pangolin tunnel for .* (pangolin CLI)' || refuse "$unit"
+ours "$socket" 'Description=Private control socket directory for pangolin-cli\.service' || refuse "$socket"
+ours "$rule" ' *action\.lookup("unit") == "pangolin-cli\.service" &&' || refuse "$rule"
+
 if [ "${1:-}" = --remove ]; then
-  systemctl stop pangolin-cli.service 2>/dev/null || true
+  if [ -f "$unit" ]; then systemctl stop pangolin-cli.service 2>/dev/null || true; fi
   rm -f "$unit" "$socket" "$rule"
   systemctl daemon-reload
   exit
 fi
 
-# The service runs this as root, so it must be one only root can replace.
+# True if only root can change $1 or swap it: it and every directory above it
+# belong to root and are not writable by group or others (ACLs show there too).
+locked() {
+  part=$1
+  while :; do
+    [ "$(stat -c %u "$part")" = 0 ] && [ $((0$(stat -c %a "$part") & 022)) = 0 ] || return 1
+    [ "$part" != / ] || return 0
+    part=$(dirname "$part")
+  done
+}
+
+# The service runs this as root, so it gets the resolved path of a regular file
+# that only root can replace.
 bin=
 for path in /usr/local/bin/pangolin /usr/bin/pangolin; do
-  if [ -x "$path" ] && [ "$(stat -Lc %u "$path")" = 0 ]; then bin=$path; break; fi
+  real=$(readlink -e "$path") || continue
+  if [ -f "$real" ] && [ -x "$real" ] && locked "$real"; then bin=$real; break; fi
 done
-[ -n "$bin" ] || { echo "Install the pangolin CLI system-wide first (/usr/local/bin)." >&2; exit 1; }
+[ -n "$bin" ] || { echo "Install the pangolin CLI system-wide first (/usr/local/bin), writable by root only." >&2; exit 1; }
+printf '%s' "$bin" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported CLI path." >&2; exit 1; }
 
 uid=${SUDO_UID:-${PKEXEC_UID:?run through sudo or pkexec}}
 user=$(id -nu "$uid")
@@ -29,7 +57,16 @@ home=$(getent passwd "$uid" | cut -d: -f6)
 printf '%s' "$user" | grep -Eqx '[a-z_][a-z0-9_-]*' || { echo "Unsupported user name." >&2; exit 1; }
 printf '%s' "$home" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported home path." >&2; exit 1; }
 
-[ -d "$home/.config/pangolin" ] || { echo "Run 'pangolin login' first." >&2; exit 1; }
+# The one directory the service may write outside its own /run and /tmp. Its
+# real path goes in the unit, so it must be the user's own, inside their home: a
+# link to somewhere else would hand the root service write access there.
+config=$(readlink -e "$home/.config/pangolin") && [ -d "$config" ] || { echo "Run 'pangolin login' first." >&2; exit 1; }
+case $config in
+  "$(readlink -e "$home")"/*) ;;
+  *) echo "$home/.config/pangolin leads outside your home." >&2; exit 1 ;;
+esac
+[ "$(stat -c %u "$config")" = "$uid" ] || { echo "$config is not owned by $user." >&2; exit 1; }
+printf '%s' "$config" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported config path." >&2; exit 1; }
 
 # The CLI reads the account of SUDO_USER. It runs as root over files that user
 # can write, so the filesystem is read-only apart from those and its own /run:
@@ -41,6 +78,7 @@ printf '%s' "$home" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported home 
 # NetworkManager are bound back in for DNS. The directory and the link are made
 # by a second unit, as the tunnel's own commands only see the private /run.
 cat > "$socket" <<UNIT
+# $marker
 [Unit]
 Description=Private control socket directory for pangolin-cli.service
 StopWhenUnneeded=yes
@@ -50,13 +88,18 @@ Type=oneshot
 RemainAfterExit=yes
 # Do not take over the link while another tunnel is answering on it.
 ExecStartPre=/bin/sh -c '! curl -sf --max-time 3 --unix-socket /run/olm.sock http://localhost/status >/dev/null'
+# Only touch what is absent or our own: root's directory, and a link to exactly
+# our socket. Anything else at those paths stops the service from starting.
+ExecStartPre=/bin/sh -c '[ ! -e /run/pangolin-cli ] && [ ! -L /run/pangolin-cli ] || find /run/pangolin-cli -maxdepth 0 -type d -user 0 | grep -q .'
+ExecStartPre=/bin/sh -c '[ ! -e /run/olm.sock ] && [ ! -L /run/olm.sock ] || readlink /run/olm.sock | grep -qx /run/pangolin-cli/olm.sock'
 ExecStart=/usr/bin/install -d -m 0700 /run/pangolin-cli
 ExecStart=/usr/bin/setfacl -m u:$uid:x /run/pangolin-cli
 ExecStart=/usr/bin/ln -sfn /run/pangolin-cli/olm.sock /run/olm.sock
-ExecStop=/bin/sh -c '[ ! -L /run/olm.sock ] || rm /run/olm.sock'
+ExecStop=/bin/sh -c '! readlink /run/olm.sock | grep -qx /run/pangolin-cli/olm.sock || rm /run/olm.sock'
 UNIT
 
 cat > "$unit" <<UNIT
+# $marker
 [Unit]
 Description=Pangolin tunnel for $user (pangolin CLI)
 Wants=network-online.target
@@ -65,18 +108,27 @@ After=network-online.target pangolin-cli-socket.service
 
 [Service]
 Environment=SUDO_USER=$user SUDO_UID=$uid SUDO_GID=$gid
-ExecStart=$bin up client --attach
+# The directory can be swapped for a link after setup, and systemd would follow
+# it. So start only if what was made writable is that very directory.
+ExecStart=/bin/sh -c 'readlink -e $config | grep -qxF $config && mountpoint -q $config && exec $bin up client --attach'
 ProtectSystem=strict
 ProtectHome=read-only
 BindPaths=/run/pangolin-cli:/run
 BindReadOnlyPaths=/run/dbus /run/systemd -/run/NetworkManager
-ReadWritePaths=$home/.config/pangolin
+ReadWritePaths=$config
+# /proc/sys, /sys and devices other than the tunnel's stay out of reach, also
+# through a link planted where the CLI writes its files.
+ProtectKernelTunables=true
+ProtectControlGroups=true
+DevicePolicy=closed
+DeviceAllow=/dev/net/tun rw
 PrivateTmp=true
 NoNewPrivileges=true
 UNIT
 
 install -d /etc/polkit-1/rules.d
 cat > "$rule" <<RULE
+// $marker
 polkit.addRule(function(action, subject) {
   if (action.id == "org.freedesktop.systemd1.manage-units" &&
       action.lookup("unit") == "pangolin-cli.service" &&

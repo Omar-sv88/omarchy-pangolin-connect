@@ -49,6 +49,13 @@ set up the service (see below). After that it connects without asking.
 omarchy plugin update io.github.omar-sv88.pangolin
 ```
 
+An update does not rewrite the system service. If you had set it up, run this to
+get the current one; it applies from the next connection:
+
+```sh
+sudo sh ~/.config/omarchy/plugins/io.github.omar-sv88.pangolin/setup.sh
+```
+
 ## Remove
 
 Removing the plugin does not remove the system service, so do that first:
@@ -57,6 +64,9 @@ Removing the plugin does not remove the system service, so do that first:
 sudo sh ~/.config/omarchy/plugins/io.github.omar-sv88.pangolin/setup.sh --remove
 omarchy plugin remove io.github.omar-sv88.pangolin
 ```
+
+The CLI stays installed. If the plugin installed it and nothing else uses it,
+remove it with `sudo rm /usr/local/bin/pangolin`.
 
 ## Use
 
@@ -77,8 +87,10 @@ Read this before installing.
 **Passwordless connect.** `setup.sh` installs three files as root:
 
 - `/etc/systemd/system/pangolin-cli.service`, which runs
-  `pangolin up client --attach` as root, with a read-only filesystem apart from
-  `/run` and `~/.config/pangolin`
+  `pangolin up client --attach` as root. It cannot write to the filesystem
+  apart from `~/.config/pangolin`, its own `/run` and `/tmp`, and device files;
+  `/proc/sys` and `/sys` are read-only and `/dev/net/tun` is the only hardware
+  device it can open. So subnet router mode does not work under this service
 - `/etc/systemd/system/pangolin-cli-socket.service`, which runs with it and
   prepares the private directory for the control socket
 - `/etc/polkit-1/rules.d/50-pangolin-cli.rules`, which lets your user (in an
@@ -95,6 +107,15 @@ without authentication, so any local account could stop the tunnel. The service
 keeps it in `/run/pangolin-cli`, which only root and your user can enter, with
 `/run/olm.sock` linking to it. A tunnel started by hand with `pangolin up` does
 not get this protection.
+
+The service keeps root's usual capabilities: these limits are about what it can
+write, not a full sandbox. `setup.sh` itself is run with `sudo` from the plugin
+directory, which your user can modify, so read it before running it.
+
+`setup.sh` only replaces or removes files it wrote, and gives the service a CLI
+that only root can modify. The service does not start if something else is at
+`/run/olm.sock`, such as a socket left behind by a `pangolin up` that was
+killed; remove it, or reboot.
 
 **Session token.** The CLI cannot list all resources or site addresses, so
 `resources.sh` reads your session token from

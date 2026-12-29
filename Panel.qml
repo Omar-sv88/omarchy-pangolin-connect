@@ -82,6 +82,11 @@ Panel {
     return "'" + text.replace(/'/g, "'\\''") + "'"
   }
 
+  // Kills a helper and its children if it has not finished in time.
+  function deadline(seconds) {
+    return ["timeout", "--kill-after=2", String(seconds)]
+  }
+
   function refresh() {
     if (!statusProcess.running) statusProcess.running = true
     if (!accountProcess.running) accountProcess.running = true
@@ -161,25 +166,25 @@ Panel {
 
   Process {
     id: statusProcess
-    command: ["sh", "-c", "for s in \"$@\"; do out=$(curl -sf --max-time 3 --max-filesize 1048576 --unix-socket \"$s\" http://localhost/status) && { printf '%s\\n%s' \"$s\" \"$out\"; exit; }; done", "sh"].concat(Model.SOCKETS)
+    command: root.deadline(10).concat(["sh", "-c", "for s in \"$@\"; do out=$(curl -sf --max-time 3 --max-filesize 1048576 --unix-socket \"$s\" http://localhost/status) && { printf '%s\\n%s' \"$s\" \"$out\"; exit; }; done", "sh"]).concat(Model.SOCKETS)
     stdout: StdioCollector { onStreamFinished: root.status = Model.parseStatus(text) }
   }
 
   Process {
     id: accountProcess
-    command: ["sh", root.localPath("account.sh")]
-    stdout: StdioCollector { onStreamFinished: root.account = Model.parseAccount(text) }
+    command: root.deadline(10).concat(["sh", root.localPath("account.sh")])
+    stdout: StdioCollector { onStreamFinished: if (text !== "") root.account = Model.parseAccount(text) }
   }
 
   Process {
     id: resourceProcess
-    command: ["sh", root.localPath("resources.sh")]
+    command: root.deadline(40).concat(["sh", root.localPath("resources.sh")])
     stdout: StdioCollector { onStreamFinished: root.resources = Model.parseResources(text) }
   }
 
   Process {
     id: startProcess
-    command: ["systemctl", "start", "--no-ask-password", "pangolin-cli.service"]
+    command: root.deadline(30).concat(["systemctl", "start", "--no-ask-password", "pangolin-cli.service"])
     onExited: function(code) {
       if (code !== 0) {
         root.pending = ""
