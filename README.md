@@ -125,10 +125,11 @@ write, not a full sandbox. `setup.sh` itself is run with `sudo` from the plugin
 directory, which your user can modify, so read it before running it.
 
 `setup.sh` ends each file it writes with a fingerprint of its content, and only
-replaces or removes a file that still matches it. It gives the service a CLI
-that only root can modify. The service does not start if something else is at
-`/run/olm.sock`, such as a socket left behind by a `pangolin up` that was
-killed; remove it, or reboot.
+replaces or removes a file that still matches it. Each file is put in place
+complete, so if setup or removal is interrupted, run it again. It gives the
+service a CLI that only root can modify. The service does not start if something
+else is at `/run/olm.sock`, such as a socket left behind by a `pangolin up` that
+was killed; remove it, or reboot.
 
 **Session token.** The CLI cannot list all resources or site addresses, so
 `resources.sh` reads your session token from

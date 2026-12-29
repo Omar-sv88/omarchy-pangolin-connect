@@ -12,7 +12,11 @@ marker="Managed by Pangolin Connect"
 # Every file written here ends in a fingerprint of the lines above it. A file
 # that was edited since, or that someone else wrote, no longer matches.
 fingerprint() { sha256sum | cut -d' ' -f1; }
-seal() { printf '%s %s %s\n' "$2" "$marker" "$(fingerprint < "$1")" >> "$1"; }
+seal() {
+  sum=$(fingerprint < "$1")
+  [ ${#sum} = 64 ] || return 1 # the pipe hides a failed sha256sum
+  printf '%s %s %s\n' "$2" "$marker" "$sum" >> "$1"
+}
 # True if $1 is absent, or a root-owned regular file exactly as this script left it.
 ours() {
   if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 0; fi
@@ -83,7 +87,25 @@ printf '%s' "$config" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported con
 # and /run/olm.sock is just a link into it. D-Bus, systemd-resolved and
 # NetworkManager are bound back in for DNS. The directory and the link are made
 # by a second unit, as the tunnel's own commands only see the private /run.
-cat > "$socket" <<UNIT
+# Each file is completed and sealed under a temporary name beside its
+# destination, then renamed over it: an interrupted run leaves every live file
+# whole, old or new, so running this again works. Neither systemd nor polkit
+# reads these temporary names.
+new_socket= new_unit= new_rule=
+trap 'rm -f $new_socket $new_unit $new_rule' EXIT
+trap 'exit 1' HUP INT TERM
+stage() { mktemp "${1%/*}/.pangolin-cli.XXXXXX"; }
+finish() {
+  seal "$1" "$2"
+  chmod 644 "$1"
+  sync "$1"
+}
+install -d /etc/polkit-1/rules.d
+new_socket=$(stage "$socket")
+new_unit=$(stage "$unit")
+new_rule=$(stage "$rule")
+
+cat > "$new_socket" <<UNIT
 [Unit]
 Description=Private control socket directory for pangolin-cli.service
 StopWhenUnneeded=yes
@@ -103,7 +125,7 @@ ExecStart=/usr/bin/ln -sfn /run/pangolin-cli/olm.sock /run/olm.sock
 ExecStop=/bin/sh -c '! readlink /run/olm.sock | grep -qx /run/pangolin-cli/olm.sock || rm /run/olm.sock'
 UNIT
 
-cat > "$unit" <<UNIT
+cat > "$new_unit" <<UNIT
 [Unit]
 Description=Pangolin tunnel for $user (pangolin CLI)
 Wants=network-online.target
@@ -130,8 +152,7 @@ PrivateTmp=true
 NoNewPrivileges=true
 UNIT
 
-install -d /etc/polkit-1/rules.d
-cat > "$rule" <<RULE
+cat > "$new_rule" <<RULE
 polkit.addRule(function(action, subject) {
   if (action.id == "org.freedesktop.systemd1.manage-units" &&
       action.lookup("unit") == "pangolin-cli.service" &&
@@ -141,8 +162,11 @@ polkit.addRule(function(action, subject) {
   }
 });
 RULE
-seal "$socket" '#'
-seal "$unit" '#'
-seal "$rule" '//'
-chmod 644 "$unit" "$socket" "$rule"
+finish "$new_socket" '#'
+finish "$new_unit" '#'
+finish "$new_rule" '//'
+# Only now that all three are complete. The unit requires the socket one.
+mv -fT "$new_socket" "$socket"
+mv -fT "$new_unit" "$unit"
+mv -fT "$new_rule" "$rule"
 systemctl daemon-reload
