@@ -56,6 +56,18 @@ get the current one; it applies from the next connection:
 sudo sh ~/.config/omarchy/plugins/io.github.omar-sv88.pangolin/setup.sh
 ```
 
+`setup.sh` changes nothing if one of its files was edited, or was written by
+1.0.2 or earlier, which left no fingerprint. Check the file it names, move it out
+of the way and run it again. To move all three from an earlier release:
+
+```sh
+for f in /etc/systemd/system/pangolin-cli.service \
+         /etc/systemd/system/pangolin-cli-socket.service \
+         /etc/polkit-1/rules.d/50-pangolin-cli.rules; do
+  sudo mv "$f" "$f.bak"
+done
+```
+
 ## Remove
 
 Removing the plugin does not remove the system service, so do that first:
@@ -112,7 +124,8 @@ The service keeps root's usual capabilities: these limits are about what it can
 write, not a full sandbox. `setup.sh` itself is run with `sudo` from the plugin
 directory, which your user can modify, so read it before running it.
 
-`setup.sh` only replaces or removes files it wrote, and gives the service a CLI
+`setup.sh` ends each file it writes with a fingerprint of its content, and only
+replaces or removes a file that still matches it. It gives the service a CLI
 that only root can modify. The service does not start if something else is at
 `/run/olm.sock`, such as a socket left behind by a `pangolin up` that was
 killed; remove it, or reboot.

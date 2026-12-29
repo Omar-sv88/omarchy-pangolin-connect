@@ -9,18 +9,24 @@ marker="Managed by Pangolin Connect"
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 
-# True if $1 is absent, or a root-owned regular file that this script wrote: it
-# has the marker, or the whole line $2 that releases before the marker wrote.
+# Every file written here ends in a fingerprint of the lines above it. A file
+# that was edited since, or that someone else wrote, no longer matches.
+fingerprint() { sha256sum | cut -d' ' -f1; }
+seal() { printf '%s %s %s\n' "$2" "$marker" "$(fingerprint < "$1")" >> "$1"; }
+# True if $1 is absent, or a root-owned regular file exactly as this script left it.
 ours() {
   if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 0; fi
   [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %u "$1")" = 0 ] &&
-    grep -qx -e "# $marker" -e "// $marker" -e "$2" "$1"
+    last=$(tail -n 1 "$1") &&
+    [ "${last#* "$marker" }" = "$(head -n -1 "$1" | fingerprint)" ]
 }
-refuse() { echo "$1 was not written by this plugin; leaving everything as it is." >&2; exit 1; }
+refuse() {
+  echo "$1 was edited, or was not written by this version of setup.sh; nothing was changed." >&2
+  echo "Check it, move it out of the way and run this again." >&2
+  exit 1
+}
 # All three are checked before any of them is written or removed.
-ours "$unit" 'Description=Pangolin tunnel for .* (pangolin CLI)' || refuse "$unit"
-ours "$socket" 'Description=Private control socket directory for pangolin-cli\.service' || refuse "$socket"
-ours "$rule" ' *action\.lookup("unit") == "pangolin-cli\.service" &&' || refuse "$rule"
+for file in "$unit" "$socket" "$rule"; do ours "$file" || refuse "$file"; done
 
 if [ "${1:-}" = --remove ]; then
   if [ -f "$unit" ]; then systemctl stop pangolin-cli.service 2>/dev/null || true; fi
@@ -78,7 +84,6 @@ printf '%s' "$config" | grep -Eqx '/[A-Za-z0-9._/-]+' || { echo "Unsupported con
 # NetworkManager are bound back in for DNS. The directory and the link are made
 # by a second unit, as the tunnel's own commands only see the private /run.
 cat > "$socket" <<UNIT
-# $marker
 [Unit]
 Description=Private control socket directory for pangolin-cli.service
 StopWhenUnneeded=yes
@@ -99,7 +104,6 @@ ExecStop=/bin/sh -c '! readlink /run/olm.sock | grep -qx /run/pangolin-cli/olm.s
 UNIT
 
 cat > "$unit" <<UNIT
-# $marker
 [Unit]
 Description=Pangolin tunnel for $user (pangolin CLI)
 Wants=network-online.target
@@ -128,7 +132,6 @@ UNIT
 
 install -d /etc/polkit-1/rules.d
 cat > "$rule" <<RULE
-// $marker
 polkit.addRule(function(action, subject) {
   if (action.id == "org.freedesktop.systemd1.manage-units" &&
       action.lookup("unit") == "pangolin-cli.service" &&
@@ -138,5 +141,8 @@ polkit.addRule(function(action, subject) {
   }
 });
 RULE
+seal "$socket" '#'
+seal "$unit" '#'
+seal "$rule" '//'
 chmod 644 "$unit" "$socket" "$rule"
 systemctl daemon-reload
